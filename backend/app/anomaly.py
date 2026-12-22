@@ -36,8 +36,13 @@ NAMES = {
 }
 
 
-def detect(powertrain: str, sample: dict, history: list[dict]) -> list[dict]:
-    """Domain thresholds plus a rolling deviation check on temperature and voltage."""
+def detect(powertrain: str, sample: dict, history: list[dict] | None = None) -> list[dict]:
+    """Domain thresholds plus a rolling deviation check on temperature and voltage.
+
+    ``history`` is optional so callers evaluating a first reading can still use
+    the domain-specific threshold checks without supplying an empty list.
+    """
+    history = history or []
     limits = LIMITS[powertrain]
     names = NAMES[powertrain]
     alerts: list[dict] = []
