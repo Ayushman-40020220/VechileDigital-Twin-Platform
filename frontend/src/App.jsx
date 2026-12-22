@@ -72,19 +72,22 @@ export default function App() {
 
     async function load() {
       try {
-        const [fleetRes, alertRes, healthRes] = await Promise.all([
+        const [fleetRes, alertRes, healthRes, archiveRes] = await Promise.all([
           fetch("/api/vehicles"),
           fetch("/api/alerts?limit=40"),
           fetch("/health"),
+          fetch("/api/archive?limit=6"),
         ]);
         if (!fleetRes.ok || !alertRes.ok || !healthRes.ok) throw new Error("API unavailable");
         const fleetBody = await fleetRes.json();
         const alertBody = await alertRes.json();
         const healthBody = await healthRes.json();
+        const archiveBody = archiveRes.ok ? await archiveRes.json() : { objects: [] };
         if (stop) return;
         setFleet(fleetBody.vehicles);
         setAlerts(alertBody.alerts);
         setStack(healthBody);
+        setArchive(archiveBody.objects || []);
         setError("");
         const pairs = await Promise.all(
           fleetBody.vehicles.map(async (vehicle) => {
@@ -133,7 +136,12 @@ export default function App() {
       socket = new WebSocket(`${protocol}://${window.location.host}/ws`);
       socket.onopen = () => setLink("live");
       socket.onmessage = (event) => {
-        const message = JSON.parse(event.data);
+        let message;
+        try {
+          message = JSON.parse(event.data);
+        } catch {
+          return;
+        }
         if (message.type === "snapshot") {
           setFleet(message.vehicles);
           return;
@@ -272,7 +280,7 @@ export default function App() {
                 state={latest.flags?.fuel_level_pct}
               />
               <Tile label="RPM" value={number(latest.rpm, 0)} unit="rpm" />
-              <Tile label="Brake" value={latest.brake_status ? "ON" : "OFF"} state={latest.brake_status ? "warn" : undefined} />
+              <Tile label="Brake" value={latest.brake_status ? "ON" : "OFF"} state={latest.brake_status ? "warning" : undefined} />
             </div>
           </section>
         )}

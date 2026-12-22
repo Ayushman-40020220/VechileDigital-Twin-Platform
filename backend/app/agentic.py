@@ -127,12 +127,21 @@ class FleetAgents:
                     severity = "critical" if metric == "health_score" and threshold == 50 else "warning"
                     self._add_issue(issues, metric, value, threshold, severity, message)
 
+            flag_labels = {
+                "engine_temp_c": "Inverter temperature" if powertrain == "ev" else "Engine temperature",
+                "battery_voltage": "EV pack voltage" if powertrain == "ev" else "12V battery voltage",
+                "fuel_level_pct": "EV state of charge" if powertrain == "ev" else "Fuel level",
+                "health_score": "Vehicle health score",
+                "speed_kmh": "Vehicle speed",
+                "rpm": "Engine RPM",
+            }
             for metric, severity in (vehicle.get("flags") or {}).items():
                 if severity and not any(issue["metric"] == metric for issue in issues):
                     normalized = "critical" if str(severity).lower() == "critical" else "warning"
+                    label = flag_labels.get(str(metric), str(metric))
                     issues.append({
                         "metric": str(metric), "value": None, "threshold": None,
-                        "severity": normalized, "message": f"Existing vehicle monitor flag: {metric}.",
+                        "severity": normalized, "message": f"Existing vehicle monitor flag: {label}.",
                     })
 
             status = (
@@ -179,6 +188,8 @@ class FleetAgents:
                 causes.append("Recent or recurring alerts may be reducing the vehicle health score.")
             if "speed_kmh" in metrics:
                 causes.append("Review the driving event and configured fleet speed policy.")
+            if "rpm" in metrics:
+                causes.append("Sustained high engine load or transmission downshift; inspect powertrain and service history.")
             if not causes:
                 causes.append(
                     "No abnormal pattern found in the latest snapshot."
@@ -336,6 +347,36 @@ class FleetAgents:
         self.last_analysis = output
         return output
 
+    def _deterministic_chat(self, question: str) -> str:
+        analysis = self.last_analysis
+        if not analysis:
+            return "Run fleet analysis first so I can answer from current telemetry."
+        q = question.lower()
+        vehicles = analysis.get("vehicles", [])
+        for vehicle in vehicles:
+            vid = str(vehicle.get("vehicle_id", "")).lower()
+            name = str(vehicle.get("name", "")).lower()
+            if (vid and vid in q) or (name and name in q):
+                issues = vehicle.get("issues") or []
+                causes = (vehicle.get("diagnosis") or {}).get("likely_causes") or []
+                issue_text = "; ".join(issue["message"] for issue in issues) or "No configured threshold breach detected."
+                cause_text = f" Likely cause: {causes[0]}" if causes else ""
+                health = vehicle.get("health_score")
+                health_text = f" Health score: {int(health) if health is not None else 'N/A'}."
+                return f"{vehicle['name']} ({vehicle['vehicle_id']}) is {vehicle['status']}.{health_text} {issue_text}{cause_text}"
+        if any(word in q for word in ("ticket", "draft", "approval", "approve")):
+            pending = sum(item["status"] == "pending_approval" for item in self.tickets)
+            approved = sum(item["status"] == "approved_by_manager" for item in self.tickets)
+            return f"There are {len(self.tickets)} maintenance ticket(s): {pending} pending approval and {approved} approved by manager."
+        if any(word in q for word in ("recommend", "action", "service", "fix", "maintain")):
+            recs = analysis.get("recommendations") or []
+            if not recs:
+                return "No maintenance recommendations are currently open."
+            top = recs[:3]
+            lines = "; ".join(f"{r['vehicle_id']} ({r['priority']}): {r['action']}" for r in top)
+            return f"{len(recs)} recommendation(s) prepared (human approval required). Top items: {lines}"
+        return analysis["summary"]
+
     async def chat(self, question: str) -> str:
         if not self.last_analysis:
             return "Run fleet analysis first so I can answer from current telemetry."
@@ -343,7 +384,7 @@ class FleetAgents:
             "Answer this fleet operator question using only this evidence. Distinguish observations "
             f"from hypotheses. Question: {question}. Evidence: {self.last_analysis}"
         )
-        return answer or self.last_analysis["summary"]
+        return answer or self._deterministic_chat(question)
 
 
 engine = FleetAgents()
@@ -399,6 +440,7 @@ def approve_ticket(ticket_id: str) -> dict[str, Any]:
     ticket = next((item for item in engine.tickets if item["ticket_id"] == ticket_id), None)
     if ticket is None:
         raise HTTPException(status_code=404, detail="Ticket not found")
-    ticket["status"] = "approved_by_manager"
-    ticket["approved_at"] = datetime.now(timezone.utc).isoformat()
+    if ticket["status"] != "approved_by_manager":
+        ticket["status"] = "approved_by_manager"
+        ticket["approved_at"] = datetime.now(timezone.utc).isoformat()
     return ticket
