@@ -9,6 +9,7 @@ import {
   YAxis,
 } from "recharts";
 import Chassis from "./Chassis";
+import AgenticPanel from "./AgenticPanel";
 import { age, clock, healthTone, metricLabel, metricUnit, number, odometer } from "./format";
 
 const TRENDS = [
@@ -312,6 +313,7 @@ export default function App() {
             </article>
           ))}
         </section>
+        <AgenticPanel />
       </main>
 
       <aside className="alerts">
