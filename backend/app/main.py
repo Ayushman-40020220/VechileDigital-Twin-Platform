@@ -6,6 +6,7 @@ from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnec
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.runtime import Runtime, build_runtime
+from app.agentic import router as agentic_router
 from app.schemas import IngestRequest
 from app.service import UnknownVehicle
 
@@ -113,6 +114,7 @@ def create_app(runtime: Runtime | None = None) -> FastAPI:
         finally:
             runtime.sockets.discard(socket)
 
+    app.include_router(agentic_router)
     return app
 
 
