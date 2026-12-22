@@ -1,98 +1,84 @@
-# Vehicle Digital Twin
+# Agentic AI-Powered Vehicle Digital Twin Platform
 
-A local, cloud-ready vehicle telemetry demo. A Python simulator sends readings for a mixed fleet to a FastAPI service. The service checks vehicle health, stores readings, and streams updates to a React dashboard over WebSockets.
+A real-time vehicle digital twin enhanced with a LangGraph multi-agent intelligence layer. The existing simulator, FastAPI service, WebSocket telemetry and React dashboard are extended with specialist agents that monitor fleet health, investigate abnormal readings, prioritize maintenance and prepare human-reviewed service drafts.
 
-## Features
+## Agentic AI features
 
-- Four simulated vehicles, including an EV, with one-minute history backfill and live readings.
-- Live speed, temperature, voltage, fuel, RPM, brake state, odometer, and health score.
-- Historical charts, threshold and anomaly alerts, and a vehicle fleet selector.
-- In-memory storage for a quick local start, with optional DynamoDB, Redis, and S3 adapters.
-- Dockerfiles for the API and dashboard.
+1. **Vehicle Monitoring Agent** — evaluates live telemetry and vehicle-health thresholds.
+2. **Diagnostic Reasoning Agent** — correlates abnormal sensor signals and generates possible causes with evidence.
+3. **Predictive Maintenance Agent** — prioritizes issues and drafts maintenance recommendations.
+4. **Fleet Optimization Agent** — ranks vehicle risk and identifies the highest-priority vehicle.
+5. **AI Supervisor Agent** — coordinates the workflow and produces a fleet decision brief; optionally uses a Groq/OpenAI-compatible LLM.
+
+The workflow is orchestrated with LangGraph. Without an API key, deterministic analysis and a rule-based supervisor remain available. The optional LLM is used for explanations, not safety-critical sensor interpretation.
+
+## Stack
+
+- React, Vite, Recharts
+- Python, FastAPI, Pydantic, WebSockets
+- LangGraph multi-agent orchestration
+- Optional Groq / OpenAI-compatible chat-completions API
+- Docker Compose and existing AWS-ready infrastructure
 
 ## Run locally
 
-Run with three terminals, or use Docker Compose for the entire local stack.
+Backend (from repository root):
 
-### Docker Compose
-
-From the repository root, run:
-
-```powershell
-docker compose up --build
+```bash
+python -m venv .venv
+# Windows: .venv\\Scripts\\Activate.ps1
+# macOS/Linux: source .venv/bin/activate
+pip install -r backend/requirements.txt
+uvicorn app.main:app --app-dir backend --reload --port 8000
 ```
 
-Open `http://localhost:8080`. Compose starts the API, dashboard, and simulator together. Use `docker compose down` to stop them.
+Frontend (second terminal):
 
-### 1. Start the API
-
-```powershell
-cd backend
-py -m venv .venv
-.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-uvicorn app.main:app --reload
-```
-
-The API and interactive API docs are at `http://127.0.0.1:8000` and `http://127.0.0.1:8000/docs`.
-
-### 2. Start the dashboard
-
-```powershell
+```bash
 cd frontend
 npm install
 npm run dev
 ```
 
-Open `http://127.0.0.1:5173`.
+Open the Vite URL (normally http://localhost:5173) and API docs at http://localhost:8000/docs. Start the existing simulator in a third terminal using `python simulator/simulator.py`.
 
-### 3. Start the simulator
+## Optional LLM
 
-```powershell
-py simulator/simulator.py
+Set these environment variables in the backend environment. Do not commit real API keys.
+
+```env
+LLM_API_KEY=your_api_key
+LLM_BASE_URL=https://api.groq.com/openai/v1
+LLM_MODEL=llama-3.3-70b-versatile
 ```
 
-The simulator reads the vehicle catalog from the API, backfills 60 seconds of sample data, then sends a fleet update every second. Set `BACKFILL_SECONDS`, `TELEMETRY_INTERVAL`, or `API_BASE` to adjust its behavior.
+Without a key, the multi-agent workflow still runs using deterministic telemetry rules.
 
-## API overview
+## Agentic API
 
-| Route | Purpose |
-| --- | --- |
-| `GET /health` | Service and storage status |
-| `GET /api/vehicles` | Current fleet snapshots |
-| `GET /api/vehicles/{vehicle_id}/history?limit=120` | Recent readings |
-| `GET /api/alerts?limit=40` | Recent health alerts |
-| `POST /api/telemetry` | Ingest a batch of readings |
-| `WS /ws` | Live fleet snapshots and telemetry |
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/agentic/status` | Agent readiness and LLM configuration |
+| POST | `/api/agentic/analyze` | Run the five-agent fleet workflow |
+| POST | `/api/agentic/chat` | Ask a fleet question grounded in the latest analysis |
+| GET | `/api/agentic/tickets` | List maintenance approval drafts |
+| POST | `/api/agentic/tickets` | Create a maintenance draft |
+| POST | `/api/agentic/tickets/{ticket_id}/approve` | Record manager approval |
 
-## AWS deployment
+Example:
 
-The AWS stack deploys the API, dashboard, and simulator as one ECS Fargate task behind an Application Load Balancer. It creates two DynamoDB tables for readings and alerts, a private S3 archive bucket with a 90-day lifecycle, and CloudWatch logs. The API uses in-process live fanout in the single task, so Redis is not required for this deployment.
-
-Prerequisites: an AWS account with permissions to create networking, ECS, ECR, IAM, load balancer, DynamoDB, S3, and CloudWatch resources; AWS CLI credentials; and Docker Desktop. From the repository root, run:
-
-```powershell
-.\aws\deploy.ps1 -Region us-east-1
+```bash
+curl -X POST http://localhost:8000/api/agentic/analyze
 ```
 
-The script builds and pushes the three images to ECR, deploys `aws/template.yaml`, then prints the dashboard URL. Choose a region available in your AWS account. The stack creates billable cloud resources; remove it when you finish with `aws cloudformation delete-stack --stack-name vehicle-twin --region us-east-1`. Empty the S3 archive bucket first if it contains objects, because AWS does not delete non-empty buckets.
+## Safety and limitations
 
-This demo exposes HTTP on port 80. For a production site, add a domain and HTTPS listener with an ACM certificate, and review the stack's access and data retention settings.
+- Agents do not send commands to steering, brakes, throttle, battery management or other vehicle-control systems.
+- Maintenance recommendations are advisory and require qualified human review.
+- Demo thresholds must be calibrated against manufacturer specifications before real-world use.
+- Maintenance tickets are in-memory and reset when the backend restarts.
+- This version performs threshold/correlation-based triage, not validated remaining-useful-life prediction. A trained predictive model requires labeled failure and service-history data.
 
-## Optional Redis fanout for distributed API servers
+## Existing digital twin
 
-For deployments with multiple API servers, set `STORE_BACKEND=aws`, `CACHE_BACKEND=redis`, `REDIS_URL`, `DYNAMODB_TABLE_TELEMETRY`, `DYNAMODB_TABLE_ALERTS`, `S3_BUCKET`, and `AWS_REGION`. AWS credentials should come from the standard AWS credential chain or task role; the settings also accept `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` for local development.
-
-The AWS adapters can create DynamoDB tables and an S3 bucket when they are missing, which is useful for a manually configured environment. The deployment template provisions these resources and grants the task access through an IAM role. Keep credentials out of source control.
-
-## Containers
-
-`backend/Dockerfile` builds the API image, and `frontend/Dockerfile` builds the static dashboard served by Nginx. The frontend container expects an API service reachable as `backend:8000`. Put both containers on the same network and expose the frontend's port 80.
-
-## Project layout
-
-```text
-backend/    FastAPI routes, telemetry processing, health checks, storage adapters
-frontend/   React dashboard, live charts, vehicle twin schematic
-simulator/  Deterministic multi-vehicle telemetry generator
-```
+The original four-vehicle simulator, real-time telemetry, historical charts, health alerts, storage adapters and AWS deployment assets are retained.
